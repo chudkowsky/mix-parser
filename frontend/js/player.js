@@ -35,6 +35,8 @@ async function renderPlayerProfile(steamid) {
 
   const statCards = [
     ['Rating',          fmtRating(data.avg_rating)],
+    [`<span title="${R3_TITLE}">Rating 3.0${data.matches_r3 ? ` <small>(${data.matches_r3} m.)</small>` : ''}</span>`, fmtRating(data.avg_rating3)],
+    ['Swing',           fmtSwing(data.avg_swing)],
     ['ADR',             colAdr(data.avg_adr)],
     ['KAST',            colKast(data.avg_kast)],
     ['HS%',             colHs(data.avg_hs_pct)],
@@ -78,6 +80,7 @@ async function renderPlayerProfile(steamid) {
       <td>${esc(m.map_name || '—')}</td>
       <td>${m.matches}</td>
       <td>${fmtRating(m.avg_rating)}</td>
+      <td>${fmtRating(m.avg_rating3)}</td>
       <td>${colAdr(m.avg_adr)}</td>
       <td>${colKast(m.avg_kast)}</td>
       <td>${colHs(m.avg_hs_pct)}</td>
@@ -94,6 +97,7 @@ async function renderPlayerProfile(steamid) {
       <td>${fmtDate(m.uploaded_at)}</td>
       <td>${esc(m.map_name || '—')}</td>
       <td>${fmtRating(m.rating)}</td>
+      <td>${fmtRating(m.rating3)}</td>
       <td>${ctR} ${tR}</td>
       <td>${colKd(m.kills, m.deaths)}</td>
       <td>${colAdr(m.adr)}</td>
@@ -107,7 +111,7 @@ async function renderPlayerProfile(steamid) {
 
   const titlesHtml = playerTitles.length
     ? `<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.65rem">
-        ${playerTitles.map(t => `<span class="player-title-badge" title="${esc(t.flavor_text || '')}">${esc(t.award_label)}<span class="player-title-season">${esc(t.season_name)}</span></span>`).join('')}
+        ${groupTitles(playerTitles).map(g => `<span class="player-title-badge" title="${esc(g.seasons.length ? 'Sezony: ' + g.seasons.join(', ') : g.flavor)}">${g.count > 1 ? `<span class="title-badge-count">${g.count}×</span>` : ''}${esc(g.label)}<span class="player-title-season">${g.count > 1 ? `${g.count} ${[2,3,4].includes(g.count % 10) && ![12,13,14].includes(g.count % 100) ? 'sezony' : 'sezonów'}` : esc(g.seasons[0] || '')}</span></span>`).join('')}
       </div>`
     : '';
 
@@ -136,7 +140,7 @@ async function renderPlayerProfile(steamid) {
     ${mapRows ? `<div class="card">
       <div class="card-title">Statystyki map</div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Mapa</th><th>Mecze</th><th>Rating</th><th>ADR</th><th>KAST</th><th>HS%</th><th>K/D</th><th>Flashe</th></tr></thead>
+        <thead><tr><th>Mapa</th><th>Mecze</th><th>Rating</th><th title="${R3_TITLE}">R 3.0</th><th>ADR</th><th>KAST</th><th>HS%</th><th>K/D</th><th>Flashe</th></tr></thead>
         <tbody>${mapRows}</tbody>
       </table></div>
     </div>` : ''}
@@ -169,7 +173,7 @@ async function renderPlayerProfile(steamid) {
     ${matchRows ? `<div class="card">
       <div class="card-title">Historia meczy</div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Data</th><th>Mapa</th><th>Rating</th><th>CT/T</th><th>K/D</th><th>ADR</th><th>KAST</th><th>HS%</th><th>Flash</th><th>Clutch</th><th>MK</th></tr></thead>
+        <thead><tr><th>Data</th><th>Mapa</th><th>Rating</th><th title="${R3_TITLE}">R 3.0</th><th>CT/T</th><th>K/D</th><th>ADR</th><th>KAST</th><th>HS%</th><th>Flash</th><th>Clutch</th><th>MK</th></tr></thead>
         <tbody>${matchRows}</tbody>
       </table></div>
     </div>` : '<div class="card"><p class="empty-state" style="padding:2rem">Brak historii meczy.</p></div>'}

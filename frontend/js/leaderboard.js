@@ -6,6 +6,7 @@ let _seasons         = [];
 let _currentSeasonId = null;   // null = Overall
 let _allTitles       = {};     // steamid → [title objects]
 let _compareMode     = { type: 'days', value: 1 }; // default: compare to 1 day ago
+let _lbView          = 'r2';   // 'r2' = classic HLTV 2.0 table, 'r3' = HLTV 3.0 table
 
 // ── Season tabs ───────────────────────────────────────────────────────────────
 
@@ -75,12 +76,13 @@ function titleEmoji(label) {
   return label.split(' ')[0] || label;
 }
 
+// One badge per award type, stacked as "6× 🔪" instead of repeating the emoji
 function titleBadges(steamid) {
-  const titles = _allTitles[steamid] || [];
-  if (!titles.length) return '';
-  return titles.slice(0, 3).map(t =>
-    `<span class="title-badge" title="${esc(t.season_name + ' · ' + t.award_label)}">${esc(titleEmoji(t.award_label))}</span>`
-  ).join('');
+  const groups = groupTitles(_allTitles[steamid]);
+  if (!groups.length) return '';
+  return `<span class="title-badges">${groups.map(g =>
+    `<span class="title-badge" title="${esc(g.label + (g.count > 1 ? ` ×${g.count}` : '') + (g.seasons.length ? ' — ' + g.seasons.join(', ') : ''))}">${g.count > 1 ? `<span class="title-badge-count">${g.count}×</span>` : ''}${esc(g.emoji)}</span>`
+  ).join('')}</span>`;
 }
 
 // ── Leaderboard card ──────────────────────────────────────────────────────────
@@ -92,6 +94,14 @@ function lbSort(key) {
     _lbSort.key = key;
     _lbSort.dir = 1;
   }
+  const card = document.getElementById('leaderboard-card');
+  if (card) card.outerHTML = leaderboardCard(_lbData);
+}
+
+function setLbView(view) {
+  if (_lbView === view) return;
+  _lbView = view;
+  _lbSort = { key: view === 'r3' ? 'avg_rating3' : 'avg_rating', dir: 1 };
   const card = document.getElementById('leaderboard-card');
   if (card) card.outerHTML = leaderboardCard(_lbData);
 }
@@ -116,12 +126,22 @@ function leaderboardCard(lb) {
       style="padding:2px 9px;border:1px solid ${active ? 'var(--gold)' : 'var(--border)'};background:${active ? 'var(--gold)' : 'transparent'};color:${active ? '#000' : 'var(--text-sub)'};font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer">${o.label}</button>`;
   }).join('');
 
+  const viewBtn = (view, label) => {
+    const active = _lbView === view;
+    return `<button onclick="setLbView('${view}')"
+      style="padding:2px 9px;border:1px solid ${active ? 'var(--accent)' : 'var(--border)'};background:${active ? 'var(--accent)' : 'transparent'};color:${active ? '#000' : 'var(--text-sub)'};font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer">${label}</button>`;
+  };
+  const viewToggle = `<div style="display:flex;align-items:center;gap:6px;font-family:'Barlow Condensed',sans-serif;font-size:11px;color:var(--text-muted);letter-spacing:.06em">
+      WIDOK: ${viewBtn('r2', 'HLTV 2.0')}${viewBtn('r3', 'HLTV 3.0')}
+    </div>`;
+
   const header = `
     <div class="grid-header">
       <div class="section-title">Ranking${seasonThresholdNote}</div>
-      <div style="display:flex;align-items:center;gap:6px;font-family:'Barlow Condensed',sans-serif;font-size:11px;color:var(--text-muted);letter-spacing:.06em">
+      ${viewToggle}
+      ${_lbView === 'r2' ? `<div style="display:flex;align-items:center;gap:6px;font-family:'Barlow Condensed',sans-serif;font-size:11px;color:var(--text-muted);letter-spacing:.06em">
         PORÓWNAJ DO: ${compareBtns}
-      </div>
+      </div>` : ''}
       <div class="rating-legend">
         <span><i class="dot r-elite"></i><span class="legend-name">Legenda</span> <span class="legend-label">&ge;1.70</span></span>
         <span><i class="dot r-very-high"></i><span class="legend-name">Kozak</span> <span class="legend-label">&ge;1.20</span></span>
@@ -153,6 +173,12 @@ function leaderboardCard(lb) {
 
   const sortVal = {
     avg_rating:          p => p.avg_rating ?? -Infinity,
+    avg_rating3:         p => p.avg_rating3 ?? -Infinity,
+    avg_swing:           p => p.avg_swing ?? -Infinity,
+    avg_eadr:            p => p.avg_eadr ?? -Infinity,
+    avg_ekast:           p => p.avg_ekast ?? -Infinity,
+    winrate:             p => p.winrate ?? -Infinity,
+    matches_r3:          p => p.matches_r3 ?? -Infinity,
     avg_adr:             p => p.avg_adr ?? -Infinity,
     avg_kast:            p => p.avg_kast ?? -Infinity,
     avg_hs_pct:          p => p.avg_hs_pct ?? -Infinity,
@@ -177,7 +203,23 @@ function leaderboardCard(lb) {
   const th = (label, key) =>
     `<th class="sortable${_lbSort.key === key ? ' sort-active' : ''}" onclick="lbSort('${key}')">${label}${arrow(key)}</th>`;
 
-  const thead = `<thead><tr>
+  const is3 = _lbView === 'r3';
+  const winrateCell = p => p.winrate != null
+    ? `${Math.round(p.winrate)}% <span class="stat-sub">(${p.wins}/${p.losses}${p.draws ? '/' + p.draws : ''})</span>`
+    : '—';
+
+  const thead3 = `<thead><tr>
+    <th></th><th>Gracz</th>
+    ${th(`<span title="${R3_TITLE}">Rating 3.0</span>`, 'avg_rating3')}
+    ${th('<span title="Średnia zmiana szansy drużyny na wygranie rundy dzięki akcjom gracza (pp/rundę)">Swing</span>', 'avg_swing')}
+    ${th('<span title="ADR ważony ekonomią">eADR</span>',   'avg_eadr')}
+    ${th('<span title="KAST ważony ekonomią">eKAST</span>', 'avg_ekast')}
+    ${th('K/D',      'kd')}
+    ${th('Winrate',  'winrate')}
+    ${th('<span title="Mapy z Rating 3.0 / wszystkie mapy">Mapy</span>', 'matches_r3')}
+  </tr></thead>`;
+
+  const thead = is3 ? thead3 : `<thead><tr>
     <th></th><th>Gracz</th>
     ${th('Rating',   'avg_rating')}
     ${th('ADR',      'avg_adr')}
@@ -189,6 +231,7 @@ function leaderboardCard(lb) {
     ${th('Flashe',   'total_flash_enemies')}
     ${th('<img src="/static/assets/icons/knife.svg" width="14" height="14" alt="knife"/>',       'total_knife_kills')}
     ${th('<img src="/static/assets/icons/taser.svg" width="14" height="14" alt="taser"/>',       'total_zeus_kills')}
+    ${th('Winrate',  'winrate')}
     ${th('Mapy',     'matches_played')}
   </tr></thead>`;
 
@@ -208,7 +251,23 @@ function leaderboardCard(lb) {
     return `<span style="color:${color};font-size:0.65rem;font-weight:700;margin-left:3px">${arrow}${Math.abs(delta)}</span>`;
   };
 
-  const buildRows = (list) => sorted(list).map((p, i) => `<tr>
+  const nameCell = p => `<td class="player-name" style="cursor:pointer;color:var(--accent)" onclick="navigate('player/${p.steamid}')">
+      ${p.avatar ? `<img class="player-avatar-sm" src="${esc(p.avatar)}" alt="">` : ''}${esc(p.name || p.steamid)}${titleBadges(p.steamid)}
+    </td>`;
+
+  const buildRows3 = (list) => sorted(list).map((p, i) => `<tr>
+    <td class="rank">#${i + 1}</td>
+    ${nameCell(p)}
+    <td>${fmtRating(p.avg_rating3)}</td>
+    <td>${fmtSwing(p.avg_swing)}</td>
+    <td>${p.avg_eadr ?? '—'}</td>
+    <td>${p.avg_ekast != null ? p.avg_ekast + '%' : '—'}</td>
+    <td class="kd">${kdRatio(p) != null ? `${kdRatio(p)} <span class="stat-sub">(${p.total_kills}/${p.total_deaths})</span>` : '—'}</td>
+    <td>${winrateCell(p)}</td>
+    <td class="matches-count">${p.matches_r3 ?? 0}<span class="stat-sub">/${p.matches_played}</span></td>
+  </tr>`).join('');
+
+  const buildRows2 = (list) => sorted(list).map((p, i) => `<tr>
     <td class="rank">#${i + 1}${rankChange(p)}</td>
     <td class="player-name" style="cursor:pointer;color:var(--accent)" onclick="navigate('player/${p.steamid}')">
       ${p.avatar ? `<img class="player-avatar-sm" src="${esc(p.avatar)}" alt="">` : ''}${esc(p.name || p.steamid)}${titleBadges(p.steamid)}
@@ -223,8 +282,11 @@ function leaderboardCard(lb) {
     <td>${p.total_flash_enemies ?? '—'}</td>
     <td>${p.total_knife_kills || '—'}</td>
     <td>${p.total_zeus_kills  || '—'}</td>
+    <td>${winrateCell(p)}</td>
     <td class="matches-count">${p.matches_played}</td>
   </tr>`).join('');
+
+  const buildRows = is3 ? buildRows3 : buildRows2;
 
   const playersTable = players.length ? `
     <div class="table-wrap">

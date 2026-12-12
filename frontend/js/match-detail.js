@@ -1,6 +1,6 @@
 // ── Match Detail ──────────────────────────────────────────────────────────────
 
-let _ratingsTab = 'overview';
+let _ratingsTab = 'r3'; // 'r3' | 'r2' | 'details'
 let _currentRatings = [];
 
 async function renderMatchDetail(id) {
@@ -21,7 +21,7 @@ async function renderMatchDetail(id) {
   const ratings = data.ratings || [];
   const header = data.header || {};
   _currentRatings = ratings;
-  _ratingsTab = 'overview';
+  _ratingsTab = hasRating3(ratings) ? 'r3' : 'r2';
 
   const hs = kills.filter(k => k.headshot).length;
   const hsRate = kills.length ? Math.round(hs / kills.length * 100) : 0;
@@ -251,20 +251,40 @@ function detailRatings(ratings) {
   const ct = ratings.filter(p => p.team === 'CT');
   const t = ratings.filter(p => p.team === 'TERRORIST');
 
-  function overviewRows(list) {
-    return list.map(p => `<div class="ov-row" style="cursor:pointer" onclick="navigate('player/${esc(p.steamid)}')">
-      ${p.avatarmedium ? `<img class="player-avatar-sm" src="${esc(p.avatarmedium)}" alt="">` : ''}
-      <span class="ov-row-name" title="${esc(p.name)}">${esc(p.name)}</span>
-      <div class="ov-stat"><span class="ov-stat-val ${rClass(p.rating)}">${Number(p.rating).toFixed(2)}</span><span class="ov-stat-lbl">Rating</span></div>
-      <div class="ov-stat"><span class="ov-stat-val">${colKd(p.kills, p.deaths)}</span><span class="ov-stat-lbl">K/D</span></div>
-      <div class="ov-stat"><span class="ov-stat-val">${colKast(p.kast)}</span><span class="ov-stat-lbl">KAST</span></div>
-      <div class="ov-stat"><span class="ov-stat-val">${colAdr(p.adr)}</span><span class="ov-stat-lbl">ADR</span></div>
-      <div class="ov-stat"><span class="ov-stat-val">${colHs(p.hs_pct)}</span><span class="ov-stat-lbl">HS%</span></div>
+  const ovStat = (val, lbl, title = '') =>
+    `<div class="ov-stat"${title ? ` title="${title}"` : ''}><span class="ov-stat-val">${val}</span><span class="ov-stat-lbl">${lbl}</span></div>`;
+  const ovHead = p => `${p.avatarmedium ? `<img class="player-avatar-sm" src="${esc(p.avatarmedium)}" alt="">` : ''}
+      <span class="ov-row-name" title="${esc(p.name)}">${esc(p.name)}</span>`;
+  const byDesc = (list, key) => [...list].sort((a, b) => (b[key] ?? -Infinity) - (a[key] ?? -Infinity));
+
+  const sideR = (v, lbl) => v != null ? `<span class="${rClass(v)}" style="font-size:.72rem">${lbl} ${Number(v).toFixed(2)}</span>` : '';
+
+  // HLTV 3.0 scoreboard: K/D, Swing, eco-adjusted ADR and KAST, Rating 3.0
+  function overviewRows3(list) {
+    return byDesc(list, 'rating3').map(p => `<div class="ov-row" style="cursor:pointer" onclick="navigate('player/${esc(p.steamid)}')">
+      ${ovHead(p)}
+      ${ovStat(fmtRating(p.rating3), 'Rating 3.0', R3_TITLE)}
+      ${ovStat(colKd(p.kills, p.deaths), 'K/D')}
+      ${ovStat(fmtSwing(p.swing), 'Swing', 'Średnia zmiana szansy drużyny na wygranie rundy dzięki akcjom gracza (pp/rundę)')}
+      ${ovStat(p.eadr ?? '—', 'eADR', 'ADR ważony ekonomią')}
+      ${ovStat(p.ekast != null ? p.ekast + '%' : '—', 'eKAST', 'KAST ważony ekonomią')}
+    </div>`).join('');
+  }
+
+  // HLTV 2.0 scoreboard
+  function overviewRows2(list) {
+    return byDesc(list, 'rating').map(p => `<div class="ov-row" style="cursor:pointer" onclick="navigate('player/${esc(p.steamid)}')">
+      ${ovHead(p)}
+      ${ovStat(`<span class="${rClass(p.rating)}">${Number(p.rating).toFixed(2)}</span>`, 'Rating 2.0')}
+      ${ovStat(colKd(p.kills, p.deaths), 'K/D')}
+      ${ovStat(colKast(p.kast), 'KAST')}
+      ${ovStat(colAdr(p.adr), 'ADR')}
+      ${ovStat(colHs(p.hs_pct), 'HS%')}
     </div>`).join('');
   }
 
   function detailRows(list) {
-    return list.map(p => {
+    return byDesc(list, has3 ? 'rating3' : 'rating').map(p => {
       const mk = typeof p.multi_kills === 'string' ? JSON.parse(p.multi_kills || '{}') : (p.multi_kills || {});
       const ctR = p.ct_rating != null ? `<span class="${rClass(p.ct_rating)}" style="font-size:.72rem">CT ${p.ct_rating.toFixed(2)}</span>` : '';
       const tR = p.t_rating != null ? `<span class="${rClass(p.t_rating)}"  style="font-size:.72rem">T ${p.t_rating.toFixed(2)}</span>` : '';
@@ -277,41 +297,60 @@ function detailRatings(ratings) {
           <span>ADR <b>${p.adr}</b></span>
           <span>HS <b>${p.hs_pct ?? '—'}%</b></span>
           <span>KAST <b>${p.kast}%</b></span>
+          ${p.rating3 != null ? `<span>Swing <b>${fmtSwing(p.swing)}</b></span>
+          <span title="eco-adjusted KPR / DPR / ADR / KAST">eKPR <b>${p.ekpr ?? '—'}</b> eDPR <b>${p.edpr ?? '—'}</b> eADR <b>${p.eadr ?? '—'}</b> eKAST <b>${p.ekast ?? '—'}%</b></span>` : ''}
           ${p.flash_enemies ? `<span>Flash <b>${p.flash_enemies}</b></span>` : ''}
           ${clutch ? `<span>Clutch <b>${clutch}</b></span>` : ''}
           ${p.knife_kills ? `<span style="display:inline-flex;align-items:center;gap:.25rem"><img src="/static/assets/icons/knife.svg" width="14" height="14"/><b>${p.knife_kills}</b></span>` : ''}
           ${p.zeus_kills ? `<span style="display:inline-flex;align-items:center;gap:.25rem"><img src="/static/assets/icons/taser.svg" width="14" height="14"/><b>${p.zeus_kills}</b></span>` : ''}
         </span>
-        <span style="display:flex;align-items:center;gap:.4rem;margin-left:auto">
-          ${ctR} ${tR}
+        <span style="display:flex;align-items:center;gap:.6rem;margin-left:auto">
           ${mkBadges(mk)}
-          <span class="rating-num ${rClass(p.rating)}">${Number(p.rating).toFixed(2)}</span>
+          ${p.rating3 != null ? `<span class="rating-pair" title="${R3_TITLE}">
+            <span class="rating-pair-lbl">3.0</span>
+            <span class="rating-num ${rClass(p.rating3)}">${Number(p.rating3).toFixed(2)}</span>
+            <span class="rating-pair-sides">${sideR(p.ct_rating3, 'CT')} ${sideR(p.t_rating3, 'T')}</span>
+          </span>` : ''}
+          <span class="rating-pair">
+            ${has3 ? '<span class="rating-pair-lbl">2.0</span>' : ''}
+            <span class="rating-num ${rClass(p.rating)}">${Number(p.rating).toFixed(2)}</span>
+            <span class="rating-pair-sides">${ctR} ${tR}</span>
+          </span>
         </span>
       </div>`;
     }).join('');
   }
 
-  const isOverview = _ratingsTab === 'overview';
-  const board = isOverview
-    ? `<div class="rating-board">
-      <div class="rating-team ct"><h3>Drużyna A</h3>${overviewRows(ct)}</div>
-      <div class="rating-team t"><h3>Drużyna B</h3>${overviewRows(t)}</div>
-       </div>`
+  const has3 = hasRating3(ratings);
+  const tab = (_ratingsTab === 'r3' && !has3) ? 'r2' : _ratingsTab;
+  const teams = rows => `<div class="rating-board">
+      <div class="rating-team ct"><h3>Drużyna A</h3>${rows(ct)}</div>
+      <div class="rating-team t"><h3>Drużyna B</h3>${rows(t)}</div>
+       </div>`;
+  const board = tab === 'r3'
+    ? teams(overviewRows3) + `<p class="formula-note">Rating 3.0 to przybliżenie HLTV 3.0 (eco-adjusted KPR/DPR/ADR/KAST, Swing, multi-kille), liczone osobno dla CT i T.</p>`
+    : tab === 'r2'
+    ? teams(overviewRows2)
     : `<div class="rating-board">
       <div class="rating-team ct"><h3>Drużyna A</h3>${detailRows(ct)}</div>
       <div class="rating-team t"><h3>Drużyna B</h3>${detailRows(t)}</div>
        </div>
-       <p class="formula-note">Rating = 0.0073·KAST + 0.3591·KPR − 0.5329·DPR + 0.2372·Impact + 0.0032·ADR + 0.1587</p>`;
+       <p class="formula-note">Rating 2.0 = 0.0073·KAST + 0.3591·KPR − 0.5329·DPR + 0.2372·Impact + 0.0032·ADR + 0.1587</p>`;
 
   return `<div class="card" id="ratings-card">
     <div class="card-title" style="justify-content:space-between">
 <div class="detail-tabs" style="margin:0">
-        <button class="detail-tab${isOverview ? ' active' : ''}" onclick="switchRatingsTab('overview')">Przegląd</button>
-        <button class="detail-tab${!isOverview ? ' active' : ''}" onclick="switchRatingsTab('details')">Szczegóły</button>
+        ${has3 ? `<button class="detail-tab${tab === 'r3' ? ' active' : ''}" onclick="switchRatingsTab('r3')">HLTV 3.0</button>` : ''}
+        <button class="detail-tab${tab === 'r2' ? ' active' : ''}" onclick="switchRatingsTab('r2')">HLTV 2.0</button>
+        <button class="detail-tab${tab === 'details' ? ' active' : ''}" onclick="switchRatingsTab('details')">Szczegóły</button>
       </div>
     </div>
     <div class="card-body">${board}</div>
   </div>`;
+}
+
+function hasRating3(ratings) {
+  return (ratings || []).some(p => p.rating3 != null);
 }
 
 function switchRatingsTab(tab) {

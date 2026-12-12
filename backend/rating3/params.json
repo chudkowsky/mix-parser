@@ -1,0 +1,428 @@
+{
+  "version": 1,
+  "rating": {
+    "version": "3.02",
+    "status": "approximation",
+    "basis": "per_side_piecewise_linear",
+    "inputs": {
+      "eKPR": {
+        "definition": "Eco-adjusted kills divided by played rounds",
+        "unit": "kills per round"
+      },
+      "eADR": {
+        "definition": "Eco-adjusted damage divided by played rounds",
+        "unit": "HP per round"
+      },
+      "eDPR": {
+        "definition": "Eco-adjusted deaths divided by played rounds",
+        "unit": "deaths per round"
+      },
+      "eKAST": {
+        "definition": "Eco-adjusted KAST percentage",
+        "unit": "percent, 0-100"
+      },
+      "K2": {
+        "definition": "Rounds with exactly two kills",
+        "unit": "share of the side's rounds, 0-1"
+      },
+      "K3": {
+        "definition": "Rounds with exactly three kills",
+        "unit": "share of the side's rounds, 0-1"
+      },
+      "K4": {
+        "definition": "Rounds with exactly four kills",
+        "unit": "share of the side's rounds, 0-1"
+      },
+      "K5": {
+        "definition": "Rounds with five kills",
+        "unit": "share of the side's rounds, 0-1"
+      },
+      "Swing": {
+        "definition": "Mean round swing credited to the player",
+        "unit": "percentage points per round"
+      }
+    },
+    "intercept": 0.5099661098951771,
+    "ct_offset": -0.07522036144030714,
+    "curves": {
+      "eKPR": {
+        "slope": 0.20412161895795075,
+        "knots": [
+          0.2,
+          0.4166666666666667,
+          0.5833333333333334,
+          0.7142857142857143,
+          0.875,
+          1.2
+        ],
+        "slope_changes": [
+          0.13406413076239404,
+          0.009161168136470674,
+          0.03723903536117859,
+          -0.012228158797512972,
+          0.04054935524133429,
+          0.0288412647855179
+        ]
+      },
+      "eADR": {
+        "slope": 0.001461903046282402,
+        "knots": [
+          32.4,
+          53.1,
+          65.3,
+          76.8,
+          90.5,
+          117.8
+        ],
+        "slope_changes": [
+          0.001431499948362388,
+          0.0006162396430436472,
+          0.00047964154041240346,
+          0.0004739302087455547,
+          0.0009290557550514326,
+          0.001783352675753004
+        ]
+      },
+      "eDPR": {
+        "slope": -0.2864864341262296,
+        "knots": [
+          0.3333333333333333,
+          0.5833333333333334,
+          0.6666666666666666,
+          0.75,
+          0.8333333333333334,
+          1.0
+        ],
+        "slope_changes": [
+          -0.02841010164240987,
+          -0.036713547098700214,
+          -0.01742952037222026,
+          -0.04538702741122628,
+          0.10588483482833363,
+          0.23345217660933643
+        ]
+      },
+      "eKAST": {
+        "slope": 0.0014605775675589905,
+        "knots": [
+          39.4,
+          57.6,
+          66.7,
+          74.3,
+          82.3,
+          95.3
+        ],
+        "slope_changes": [
+          0.0015794130925550903,
+          0.0007285708252440792,
+          0.000323888468012401,
+          0.0007597064227651135,
+          0.0007964728146433037,
+          0.0005940501136882242
+        ]
+      },
+      "Swing": {
+        "slope": 0.009347806044884277,
+        "knots": [
+          -9.435531681272687,
+          -4.582597059113833,
+          -1.7245330402456187,
+          0.9606242062839669,
+          4.171607078652746,
+          10.59764131702804
+        ],
+        "slope_changes": [
+          0.014124505860657943,
+          0.008324165625663293,
+          0.006340927948792501,
+          0.004635318731516416,
+          0.013080104519806318,
+          -0.010966004612940262
+        ]
+      }
+    },
+    "kill_rounds": {
+      "K2": 0.20192985092974075,
+      "K3": 0.4576412442978032,
+      "K4": 0.8493949784668255,
+      "K5": 1.2263186697565631
+    },
+    "dataset": {
+      "maps": 3430,
+      "matches": 1525,
+      "player_maps": 34299,
+      "side_rows": 68598,
+      "date": "2026-10-28",
+      "rounds": "regulation_and_overtime"
+    },
+    "fit": {
+      "method": "weighted_least_squares_per_side",
+      "held_out_split": "by event and date: the latest events by first map date, 25% of maps",
+      "held_out_train_maps": 2559,
+      "held_out_test_maps": 871,
+      "held_out_test_events": 22,
+      "held_out_test_dates": [
+        "2026-10-14",
+        "2026-10-26"
+      ],
+      "train_mae": 0.02543499787559274,
+      "held_out_mae": 0.025444232946563162,
+      "held_out_p95": 0.06360411227621467,
+      "held_out_max": 0.17747328454816014,
+      "held_out_within_0_01": 0.2496268228269606
+    }
+  },
+  "dataset": {
+    "hltv_maps": 3430,
+    "matches": 1525,
+    "player_maps": 34299,
+    "fit_date": "2026-10-28",
+    "rounds": "regulation_and_overtime"
+  },
+  "swing": {
+    "source": {
+      "source": "fit",
+      "script": "swing_credit_fit.py",
+      "kills": 196022,
+      "gain_credits": 298152,
+      "gain_within_0_01": 0.9749389573103652,
+      "gain_mae_points": 0.061560928610286114,
+      "flash_observations": 12871,
+      "failed_trade_observations": 22480
+    },
+    "event_credit_model": "weighted_damage_kill_trade_flash",
+    "trade_window_seconds": 5.0,
+    "event_credit": {
+      "kill_weight": 57.13585194863612,
+      "flash_weight": 28.570807794704194,
+      "trade_weight": 99.99244802447753,
+      "victim_weight": 214.27364542136309,
+      "failed_trade_weight": 100.0,
+      "trade_window_seconds": 5.5,
+      "defuse_share": 0.5
+    },
+    "zero_rules": [
+      "unpreventable post-bomb kills have zero swing",
+      "kill credit is never negative",
+      "round with an unvalued probability event is unknown",
+      "unattributed, health-reconstructed, or ambiguous damage rows carry no damage weight"
+    ],
+    "fit_status": "kill shares fitted to HLTV per-kill credits; the winners' split of a detonation or time-out is not recovered"
+  },
+  "duel": {
+    "source": {
+      "source": "fit",
+      "script": "eco_fit.py",
+      "accepted_joins": 1610,
+      "consumed_joins": 1610,
+      "skipped_joins": 0,
+      "layouts": {
+        "schema_v1": 1609,
+        "legacy": 1
+      },
+      "skipped": [],
+      "duels": 229584,
+      "targets": 16100
+    },
+    "groups": [
+      "sniper",
+      "rifle1",
+      "rifle2",
+      "smg",
+      "pistolPlus",
+      "pistol"
+    ],
+    "strength": {
+      "sniper": 0.9500559845418323,
+      "rifle1": 0.7985820449728466,
+      "rifle2": 0.6690949952077244,
+      "smg": 0.5305667431230878,
+      "pistolPlus": 0.14287245058373932,
+      "pistol": 0.0
+    },
+    "ct_edge": 0.0800427076735365,
+    "kill_points_scale": 2.0602307711490817,
+    "duels": 229584,
+    "targets": 16100,
+    "objective_mae": 0.01086132828160666,
+    "target_definition": {
+      "predicted": "HLTV eco-adjusted kills and deaths per round, ADR and KAST per player-map, as rating3.ts computes each over the rated rounds of the sides it rates",
+      "error_scale": "each input's error times the rating curve's slope at HLTV's value (params.json rating.curves); MAE is in rating points"
+    },
+    "held_out": {
+      "split": "5-fold GroupKFold by match",
+      "player_maps": 16100,
+      "matches": 885,
+      "mae": 0.01086413595234748,
+      "p95": 0.031134188136625763,
+      "max": 0.14658402565501374,
+      "folds": [
+        {
+          "fold": 1,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.010604821016833847,
+          "p95": 0.030653609443923337,
+          "max": 0.14658402565501374
+        },
+        {
+          "fold": 2,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.010867531888593502,
+          "p95": 0.030896336487254542,
+          "max": 0.11225116682586415
+        },
+        {
+          "fold": 3,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.011159267798575187,
+          "p95": 0.03241133605221248,
+          "max": 0.09090836971977351
+        },
+        {
+          "fold": 4,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.01089967561274292,
+          "p95": 0.030970437235111496,
+          "max": 0.10527586015375448
+        },
+        {
+          "fold": 5,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.010789383444991956,
+          "p95": 0.031175912290311213,
+          "max": 0.11821153741317993
+        }
+      ],
+      "inputs_mae": {
+        "ekpr": 0.02357442431732652,
+        "edpr": 0.03028703729276574,
+        "eadr": 1.5296285972586605,
+        "ekast": 4.135763027201627
+      }
+    },
+    "held_out_baseline": {
+      "model": "training-fold mean of each input; no duel features",
+      "split": "5-fold GroupKFold by match",
+      "player_maps": 16100,
+      "matches": 885,
+      "mae": 0.049170319755146186,
+      "p95": 0.13398313452181246,
+      "max": 0.5700465187006476,
+      "folds": [
+        {
+          "fold": 1,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.04884581841433696,
+          "p95": 0.1304726745554439,
+          "max": 0.5532135549439557
+        },
+        {
+          "fold": 2,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.04934408843767289,
+          "p95": 0.13430742345750615,
+          "max": 0.4942635850426628
+        },
+        {
+          "fold": 3,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.04941067209159348,
+          "p95": 0.1359321911855092,
+          "max": 0.5700465187006476
+        },
+        {
+          "fold": 4,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.048697170342181295,
+          "p95": 0.13299799141020383,
+          "max": 0.5349230149467498
+        },
+        {
+          "fold": 5,
+          "player_maps": 3220,
+          "matches": 177,
+          "mae": 0.04955384948994631,
+          "p95": 0.13615897796038637,
+          "max": 0.4751059534807527
+        }
+      ]
+    },
+    "status": "joint fit to eKPR, eDPR, eADR and eKAST weighted by the rating's slopes",
+    "published_anchors": {
+      "t_rifle_vs_ct_rifle": {
+        "value": 0.48,
+        "source": "published",
+        "citation": "HLTV Rating 3.02 methodology, October 2025 update"
+      },
+      "t_rifle_vs_starter_pistol": {
+        "value": 0.75,
+        "source": "published",
+        "citation": "HLTV Rating 3.02 methodology, October 2025 update"
+      },
+      "awp_vs_rifle_t": {
+        "value": 0.56,
+        "source": "published",
+        "citation": "HLTV Rating 3.02 methodology, October 2025 update"
+      },
+      "awp_vs_rifle_ct": {
+        "value": 0.6,
+        "source": "published",
+        "citation": "HLTV Rating 3.02 methodology, October 2025 update"
+      }
+    },
+    "ct_edge_source": {
+      "source": "published",
+      "citation": "HLTV Rating 3.02 methodology, October 2025 update",
+      "derived_from": "t_rifle_vs_ct_rifle"
+    },
+    "fit_status": "strengths and kill-point scale fit by eco_fit.py; side edge and anchors are published"
+  },
+  "ecoAdjustment": {
+    "source": {
+      "source": "research",
+      "script": "fit_params.py",
+      "maps": 3430,
+      "fit_date": "2026-10-28"
+    },
+    "eKAST": {
+      "status": "unresolved",
+      "definition": "Eco-adjusted KAST percentage from the HLTV scoreboard",
+      "unit": "percent, 0-100",
+      "note": "A reduced-power winning-team transform is compatible with the observations, but no validated transform was fitted.",
+      "citation": "HLTV Rating 3.02 methodology, October 2025 update"
+    },
+    "map_features_available": [
+      "eKPR",
+      "eADR",
+      "eDPR",
+      "eKAST"
+    ],
+    "eMK": {
+      "status": "unavailable",
+      "definition": "Eco-adjusted multi-kill percentage",
+      "unit": "percent of rounds, 0-100",
+      "note": "HLTV map cards do not expose eMK; the rating fit uses raw MK percent."
+    }
+  },
+  "winProbabilitySource": {
+    "preferred": {
+      "path": "%APPDATA%/BotMatchStats/packs/winprob-hltv.json",
+      "label": "HLTV Rating 3.02 lookup, approximate",
+      "source": "private_pack"
+    },
+    "fallback": {
+      "path": "model/export/winprob.ts",
+      "label": "CS2RB logistic model, approximate",
+      "source": "model_export"
+    }
+  }
+}

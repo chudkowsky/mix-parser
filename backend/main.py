@@ -265,7 +265,8 @@ async def map_stats(conn: sqlite3.Connection = Depends(get_db)):
 async def list_players(conn: sqlite3.Connection = Depends(get_db)):
     rows = conn.execute("""
         SELECT steamid, MAX(name) AS name, COUNT(DISTINCT match_id) AS matches_played,
-               ROUND(SUM(rating * rounds_played) / SUM(rounds_played), 4) AS avg_rating
+               ROUND(SUM(rating * rounds_played) / SUM(rounds_played), 4) AS avg_rating,
+               """ + database.r3_avg_sql() + """
         FROM player_ratings
         GROUP BY steamid
         ORDER BY avg_rating DESC

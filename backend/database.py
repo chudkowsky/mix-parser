@@ -136,6 +136,16 @@ def init_db(db_path: Path, data_dir: Path) -> None:
         "knife_kills":       "INTEGER",
         "zeus_kills":        "INTEGER",
         "clutch_breakdown":  "TEXT",
+        # Rating 3.0 (approx.) — alongside the 2.0 rating, NULL for matches parsed before it existed
+        "rating3":     "REAL",
+        "ct_rating3":  "REAL",
+        "t_rating3":   "REAL",
+        "r3_rounds":   "INTEGER",
+        "swing":       "REAL",
+        "ekpr":        "REAL",
+        "edpr":        "REAL",
+        "eadr":        "REAL",
+        "ekast":       "REAL",
     }
     for col, typ in new_pr_cols.items():
         if col not in existing_pr:
@@ -143,6 +153,54 @@ def init_db(db_path: Path, data_dir: Path) -> None:
 
     conn.commit()
     conn.close()
+
+
+def r3_avg_sql(prefix: str = "") -> str:
+    """Rounds-weighted Rating 3.0 over the matches that have it (older matches are NULL and skipped)."""
+    p = prefix
+    w = f"NULLIF(SUM(CASE WHEN {p}rating3 IS NOT NULL THEN {p}r3_rounds END), 0)"
+    return (f"ROUND(SUM({p}rating3 * {p}r3_rounds) / {w}, 4) AS avg_rating3, "
+            f"ROUND(SUM({p}swing   * {p}r3_rounds) / {w}, 2) AS avg_swing, "
+            f"ROUND(SUM({p}eadr    * {p}r3_rounds) / {w}, 1) AS avg_eadr, "
+            f"ROUND(SUM({p}ekast   * {p}r3_rounds) / {w}, 1) AS avg_ekast, "
+            f"COUNT(DISTINCT CASE WHEN {p}rating3 IS NOT NULL THEN {p}match_id END) AS matches_r3")
+
+
+def _team_a_is_ct(rnd: int) -> bool:
+    """Team A starts CT; sides swap at halftime (after 12) and every 3 rounds in overtime."""
+    if rnd <= 12: return True
+    if rnd <= 24: return False
+    return ((rnd - 25) // 3) % 2 == 1
+
+
+def attach_win_stats(conn: sqlite3.Connection, rows: list, start: str | None = None, end: str | None = None) -> None:
+    """
+    Add wins / losses / draws / winrate (%) to leaderboard rows.
+    A player's side is the one they finished the match on (player_ratings.team); ct_score is team A's
+    score and team A is on CT in the last round iff _team_a_is_ct(total_rounds).
+    """
+    where, params = "", ()
+    if start is not None:
+        where, params = "WHERE m.uploaded_at >= ? AND m.uploaded_at <= ?", (start, end)
+    stats: dict[str, list[int]] = {}
+    for r in conn.execute(f"""
+        SELECT pr.steamid, pr.team, m.ct_score, m.t_score, m.total_rounds
+        FROM player_ratings pr JOIN matches m ON m.id = pr.match_id {where}
+    """, params):
+        a, b, n = r["ct_score"] or 0, r["t_score"] or 0, r["total_rounds"] or 0
+        if not n or r["team"] not in ("CT", "TERRORIST"):
+            continue
+        st = stats.setdefault(r["steamid"], [0, 0, 0])
+        if a == b:
+            st[2] += 1
+            continue
+        team_a_final = "CT" if _team_a_is_ct(n) else "TERRORIST"
+        on_team_a = r["team"] == team_a_final
+        st[0 if on_team_a == (a > b) else 1] += 1
+    for row in rows:
+        w, l, d = stats.get(row["steamid"], (0, 0, 0))
+        row["wins"], row["losses"], row["draws"] = w, l, d
+        row["winrate"] = round(w / (w + l + d) * 100, 1) if (w + l + d) else None
 
 
 def get_match_by_hash(conn: sqlite3.Connection, file_hash: str) -> dict | None:
@@ -164,12 +222,7 @@ def insert_match(conn: sqlite3.Connection, filename: str, parsed: dict, file_has
     ct_team = header.get("team_clan_name_1") or header.get("team1_clan_name") or ct_name or "CT"
     t_team  = header.get("team_clan_name_2") or header.get("team2_clan_name") or t_name or "T"
 
-    # Score: account for side swaps at halftime and OT halves (every 3 rounds after round 24)
-    def _team_a_is_ct(rnd):
-        if rnd <= 12: return True
-        if rnd <= 24: return False
-        return ((rnd - 25) // 3) % 2 == 1
-
+    # Score: account for side swaps at halftime and OT halves (see _team_a_is_ct)
     game_rounds = [r for r in rounds if (r.get("total_rounds_played") or 0) >= 1]
     ct_score = sum(
         1 for r in game_rounds
@@ -209,8 +262,9 @@ def insert_player_ratings(conn: sqlite3.Connection, match_id: int, ratings: list
             hs_pct, survive_pct, opening_kills, opening_attempts,
             ct_rating, ct_rounds, t_rating, t_rounds,
             flash_enemies, flash_avg_dur, clutch_won, clutch_total,
-            multi_kills, knife_kills, zeus_kills, clutch_breakdown)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            multi_kills, knife_kills, zeus_kills, clutch_breakdown,
+            rating3, ct_rating3, t_rating3, r3_rounds, swing, ekpr, edpr, eadr, ekast)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         [
             (
                 match_id,
@@ -226,6 +280,8 @@ def insert_player_ratings(conn: sqlite3.Connection, match_id: int, ratings: list
                 json.dumps(p.get("multi_kills") or {}),
                 p.get("knife_kills", 0), p.get("zeus_kills", 0),
                 json.dumps(p.get("clutch_breakdown") or {}),
+                p.get("rating3"), p.get("ct_rating3"), p.get("t_rating3"), p.get("r3_rounds"),
+                p.get("swing"), p.get("ekpr"), p.get("edpr"), p.get("eadr"), p.get("ekast"),
             )
             for p in ratings
         ],
@@ -313,7 +369,8 @@ def get_player_profile(conn: sqlite3.Connection, steamid: str) -> dict | None:
             SUM(pr.clutch_total)     AS total_clutch_total,
             SUM(pr.knife_kills)      AS total_knife_kills,
             SUM(pr.zeus_kills)       AS total_zeus_kills,
-            COUNT(DISTINCT pr.match_id) AS matches_played
+            COUNT(DISTINCT pr.match_id) AS matches_played,
+            """ + r3_avg_sql("pr.") + """
         FROM player_ratings pr
         WHERE pr.steamid = ?
     """, (steamid,)).fetchone()
@@ -332,7 +389,8 @@ def get_player_profile(conn: sqlite3.Connection, steamid: str) -> dict | None:
             pr.flash_enemies, pr.flash_avg_dur,
             pr.clutch_won, pr.clutch_total,
             pr.multi_kills, pr.knife_kills, pr.zeus_kills,
-            pr.rounds_played, pr.team
+            pr.rounds_played, pr.team,
+            pr.rating3, pr.ct_rating3, pr.t_rating3, pr.swing
         FROM matches m
         JOIN player_ratings pr ON pr.match_id = m.id
         WHERE pr.steamid = ?
@@ -350,7 +408,8 @@ def get_player_profile(conn: sqlite3.Connection, steamid: str) -> dict | None:
             ROUND(SUM(pr.hs_pct * pr.rounds_played) / SUM(pr.rounds_played), 1) AS avg_hs_pct,
             SUM(pr.kills)  AS total_kills,
             SUM(pr.deaths) AS total_deaths,
-            SUM(pr.flash_enemies) AS total_flash_enemies
+            SUM(pr.flash_enemies) AS total_flash_enemies,
+            """ + r3_avg_sql("pr.") + """
         FROM matches m
         JOIN player_ratings pr ON pr.match_id = m.id
         WHERE pr.steamid = ?
@@ -539,7 +598,8 @@ def get_leaderboard(conn: sqlite3.Connection, compare_before: str | None = None)
             SUM(clutch_total)        AS total_clutch_total,
             SUM(knife_kills)         AS total_knife_kills,
             SUM(zeus_kills)          AS total_zeus_kills,
-            COUNT(DISTINCT match_id) AS matches_played
+            COUNT(DISTINCT match_id) AS matches_played,
+            """ + r3_avg_sql() + """
         FROM player_ratings
         GROUP BY steamid
         ORDER BY avg_rating DESC
@@ -547,6 +607,7 @@ def get_leaderboard(conn: sqlite3.Connection, compare_before: str | None = None)
     all_rows = [dict(r) for r in rows]
     players = [r for r in all_rows if r["matches_played"] >= REGULAR_PLAYER_MIN_MATCHES]
     guests  = [r for r in all_rows if r["matches_played"] <  REGULAR_PLAYER_MIN_MATCHES]
+    attach_win_stats(conn, all_rows)
     if compare_before:
         prev = compute_prev_ranks(conn, compare_before)
         _attach_prev_ranks(players, prev)
@@ -642,7 +703,8 @@ def get_season_leaderboard(conn: sqlite3.Connection, season_id: int, compare_bef
             SUM(pr.clutch_total)        AS total_clutch_total,
             SUM(pr.knife_kills)         AS total_knife_kills,
             SUM(pr.zeus_kills)          AS total_zeus_kills,
-            COUNT(DISTINCT pr.match_id) AS matches_played
+            COUNT(DISTINCT pr.match_id) AS matches_played,
+            """ + r3_avg_sql("pr.") + """
         FROM player_ratings pr
         JOIN matches m ON m.id = pr.match_id
         WHERE m.uploaded_at >= ? AND m.uploaded_at <= ?
@@ -652,6 +714,7 @@ def get_season_leaderboard(conn: sqlite3.Connection, season_id: int, compare_bef
     """, (start, end, min_matches)).fetchall()
 
     all_rows = [dict(r) for r in rows]
+    attach_win_stats(conn, all_rows, start, end)
     if compare_before:
         prev = compute_prev_ranks(conn, compare_before, season_start=start, season_end=season["end_date"])
         _attach_prev_ranks(all_rows, prev)

@@ -462,6 +462,131 @@ def _compute_ratings(kills_df, damages_df, rounds_df, spawn_df=None,
     return results, clutch_events
 
 
+# ── Rating 3.0 inputs ─────────────────────────────────────────────────────────
+
+def _first_present(df, *cols):
+    for c in cols:
+        if c in df.columns:
+            return c
+    return None
+
+
+def _collect_r3_extra(p, rounds_records, available_events, map_name, tick_rate=64) -> dict:
+    """
+    Everything Rating 3.0 needs beyond the existing payload (see rating3/engine.py docstring):
+    freeze-end ticks, bomb plant/defuse/explosion, each player's side, equipment value and
+    weapon group at freeze end, and both players' weapon groups at every kill.
+    """
+    from rating3 import best_group, weapon_group
+
+    def sid_of(v):
+        s = str(v) if v is not None else ""
+        if s.endswith(".0"):
+            s = s[:-2]
+        return s if s and s not in ("None", "nan", "0") else None
+
+    def by_round(ev):
+        out = defaultdict(list)
+        if ev not in available_events:
+            return out
+        try:
+            df = p.parse_event(ev, other=["total_rounds_played"])
+        except Exception:
+            return out
+        for r in _df_to_records(df):
+            if r.get("total_rounds_played") is not None and r.get("tick") is not None:
+                out[int(r["total_rounds_played"])].append(r)
+        return out
+
+    freeze  = by_round("round_freeze_end")
+    planted = by_round("bomb_planted")
+    defused = by_round("bomb_defused")
+    exploded = by_round("bomb_exploded")
+
+    rounds = []
+    prev_end = -1
+    for r in sorted(rounds_records, key=lambda r: r.get("tick") or 0):
+        trp = r.get("total_rounds_played")
+        if not trp:
+            continue
+        idx = int(trp) - 1
+        end = int(r.get("tick") or 0)
+        fe_ticks = [int(e["tick"]) for e in freeze.get(idx, []) if prev_end < int(e["tick"]) <= end]
+        in_round = lambda evs: [e for e in evs if prev_end < int(e["tick"]) <= end]  # noqa: E731
+        pl = in_round(planted.get(idx, []))
+        df_ = in_round(defused.get(idx, []))
+        ex = in_round(exploded.get(idx, []))
+        w = r.get("winner")
+        rounds.append({
+            "idx": idx,
+            "freeze_end": max(fe_ticks) if fe_ticks else None,
+            "end": end,
+            "winner": "T" if w in ("T", "TERRORIST", 2) else "CT" if w in ("CT", 3) else None,
+            "reason": str(r.get("reason")) if r.get("reason") is not None else None,
+            "plant_tick": int(pl[0]["tick"]) if pl else None,
+            "defused": bool(df_),
+            "defuser": sid_of(df_[0].get("user_steamid")) if df_ else None,
+            "exploded": bool(ex),
+            "players": {},
+        })
+        prev_end = end
+
+    # side, equipment value and best weapon at freeze end
+    ticks = sorted({r["freeze_end"] for r in rounds if r["freeze_end"] is not None})
+    if ticks:
+        try:
+            tdf = p.parse_ticks(["team_name", "current_equip_value", "inventory"], ticks=ticks)
+            by_tick = defaultdict(list)
+            for row in tdf.to_dict(orient="records"):
+                by_tick[int(row["tick"])].append(row)
+            for rnd in rounds:
+                for row in by_tick.get(rnd["freeze_end"], []):
+                    sid  = sid_of(row.get("steamid"))
+                    team = row.get("team_name")
+                    side = "CT" if team == "CT" else "T" if team == "TERRORIST" else None
+                    if not sid or not side:
+                        continue
+                    equip = _clean(row.get("current_equip_value"))
+                    equip = int(equip) if equip is not None else None
+                    inv = row.get("inventory")
+                    inv = list(inv) if inv is not None and not isinstance(inv, float) else []
+                    rnd["players"][sid] = {"side": side, "equip": equip, "group": best_group(inv, equip)}
+        except Exception as exc:  # rating 3.0 then stays empty; the 2.0 pipeline is unaffected
+            print(f"[rating3] parse_ticks failed: {exc}")
+
+    # weapon groups of both players at every kill
+    kill_groups = {}
+    try:
+        kdf = p.parse_event("player_death", player=["inventory", "current_equip_value"])
+        for row in _df_to_records(kdf):
+            vic = sid_of(row.get("user_steamid"))
+            if not vic or row.get("tick") is None:
+                continue
+            a_inv = row.get("attacker_inventory") or []
+            v_inv = row.get("user_inventory") or []
+            # the killer's own weapon decides first (it may have been picked up after freeze end)
+            a_grp = None
+            g = weapon_group(row.get("weapon"))
+            if g and g not in ("pistol", "pistolPlus"):
+                a_grp = g
+            a_grp = a_grp or best_group(a_inv, _clean(row.get("attacker_current_equip_value")))
+            v_grp = best_group(v_inv, _clean(row.get("user_current_equip_value")))
+            kill_groups[f"{int(row['tick'])}:{vic}"] = [a_grp, v_grp]
+    except Exception as exc:
+        print(f"[rating3] kill weapon groups failed: {exc}")
+
+    return {"tick_rate": tick_rate, "map": map_name, "rounds": rounds, "kill_groups": kill_groups}
+
+
+def _rating3_for(r3_extra, kills_records, damages_records, blind_records) -> dict:
+    try:
+        from rating3 import compute_rating3
+        return compute_rating3(r3_extra, kills_records, damages_records, blind_records)
+    except Exception as exc:
+        print(f"[rating3] compute failed: {exc}")
+        return {}
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def parse_demo(file_path: str | Path) -> dict:
@@ -500,6 +625,13 @@ def parse_demo(file_path: str | Path) -> dict:
             if ev in available_events:
                 bomb_events[ev] = _df_to_records(p.parse_event(ev, other=["total_rounds_played"]))
 
+        try:
+            r3_extra = _collect_r3_extra(p, _df_to_records(rounds), available_events,
+                                         header.get("map_name") or "")
+        except Exception as exc:
+            print(f"[rating3] collecting inputs failed: {exc}")
+            r3_extra = None
+
         grenade_events = {}
         for ev in ("hegrenade_detonate", "smokegrenade_expired", "inferno_expire", "decoy_started"):
             if ev in available_events:
@@ -517,6 +649,14 @@ def parse_demo(file_path: str | Path) -> dict:
     max_tick = max(all_ticks) if all_ticks else 0
     duration_seconds = int(max_tick / TICK_RATE)
 
+    damages_records = _df_to_records(damages)
+    blind_records   = _df_to_records(blind_df) if blind_df is not None else []
+
+    # Rating 3.0 (approx.) next to the existing 2.0 rating — never replaces it
+    r3 = _rating3_for(r3_extra, kills_records, damages_records, blind_records) if r3_extra else {}
+    for pl in ratings:
+        pl.update(r3.get(pl["steamid"]) or {})
+
     return {
         "header":           header,
         "available_events": available_events,
@@ -525,8 +665,9 @@ def parse_demo(file_path: str | Path) -> dict:
         "duration_seconds": duration_seconds,
         "rounds":           rounds_records,
         "kills":            kills_records,
-        "damages":          _df_to_records(damages),
-        "blind_events":     _df_to_records(blind_df) if blind_df is not None else [],
+        "damages":          damages_records,
+        "blind_events":     blind_records,
         "bomb_events":      bomb_events,
         "grenade_events":   grenade_events,
+        "r3_extra":         r3_extra,
     }

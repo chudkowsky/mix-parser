@@ -20,6 +20,28 @@ function fmtDuration(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+// Rating 3.0 (approx., HLTV 3.0 port) — shown next to the 2.0 rating, never instead of it
+const R3_TITLE = 'Rating 3.0 (przybliżenie HLTV 3.0: eco-adjusted KPR/DPR/ADR/KAST + Swing + multi-kille). Liczony tylko dla meczów wgranych po jego dodaniu.';
+// Group a player's titles by award: [{ label, emoji, count, seasons: [..], flavor }], most frequent first.
+// Grouped by the full label, not the emoji (⚡ is used by two different awards).
+function groupTitles(titles) {
+  const groups = new Map();
+  for (const t of titles || []) {
+    const g = groups.get(t.award_label) || { label: t.award_label, emoji: (t.award_label || '').split(' ')[0], count: 0, seasons: [], flavor: t.flavor_text || '' };
+    g.count++;
+    if (t.season_name) g.seasons.push(t.season_name);
+    groups.set(t.award_label, g);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+function fmtSwing(s) {
+  if (s == null) return '—';
+  const v = Number(s);
+  const color = v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : 'inherit';
+  return `<span style="color:${color}">${v > 0 ? '+' : ''}${v.toFixed(2)}%</span>`;
+}
+
 function fmtRating(r) {
   if (r == null) return '—';
   return `<span class="${rClass(r)}">${Number(r).toFixed(2)}</span>`;
