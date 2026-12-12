@@ -7,6 +7,7 @@ let _currentSeasonId = null;   // null = Overall
 let _allTitles       = {};     // steamid → [title objects]
 let _compareMode     = { type: 'days', value: 1 }; // default: compare to 1 day ago
 let _lbView          = 'r2';   // 'r2' = classic HLTV 2.0 table, 'r3' = HLTV 3.0 table
+let _lbMinMaps       = (() => { try { return Math.max(0, parseInt(localStorage.getItem('lbMinMaps'), 10) || 0); } catch { return 0; } })();
 
 // ── Season tabs ───────────────────────────────────────────────────────────────
 
@@ -98,6 +99,15 @@ function lbSort(key) {
   if (card) card.outerHTML = leaderboardCard(_lbData);
 }
 
+function setLbMinMaps(value) {
+  const v = Math.max(0, parseInt(value, 10) || 0);
+  if (v === _lbMinMaps) return;
+  _lbMinMaps = v;
+  try { localStorage.setItem('lbMinMaps', String(v)); } catch { /* per-viewer convenience only */ }
+  const card = document.getElementById('leaderboard-card');
+  if (card) card.outerHTML = leaderboardCard(_lbData);
+}
+
 function setLbView(view) {
   if (_lbView === view) return;
   _lbView = view;
@@ -133,6 +143,13 @@ function leaderboardCard(lb) {
   };
   const viewToggle = `<div style="display:flex;align-items:center;gap:6px;font-family:'Barlow Condensed',sans-serif;font-size:11px;color:var(--text-muted);letter-spacing:.06em">
       WIDOK: ${viewBtn('r2', 'HLTV 2.0')}${viewBtn('r3', 'HLTV 3.0')}
+      <span style="margin-left:10px">MIN. MAP:</span>
+      <input type="number" min="0" step="1" value="${_lbMinMaps || ''}" placeholder="—"
+        onchange="setLbMinMaps(this.value)" onkeydown="if(event.key==='Enter')this.blur()"
+        title="Pokaż tylko graczy z co najmniej tyloma rozegranymi mapami"
+        style="width:3.4rem;padding:1px 4px;border:1px solid ${_lbMinMaps ? 'var(--accent)' : 'var(--border)'};background:transparent;color:var(--text);font-family:var(--mono);font-size:11px">
+      ${_lbMinMaps ? `<button onclick="setLbMinMaps(0)" title="Wyczyść filtr"
+        style="padding:1px 6px;border:1px solid var(--border);background:transparent;color:var(--text-sub);font-size:11px;cursor:pointer">✕</button>` : ''}
     </div>`;
 
   const header = `
@@ -288,20 +305,29 @@ function leaderboardCard(lb) {
 
   const buildRows = is3 ? buildRows3 : buildRows2;
 
-  const playersTable = players.length ? `
+  // min. maps filter (view-only; ranks are numbered within the filtered list)
+  const passes = p => (p.matches_played ?? 0) >= _lbMinMaps;
+  const shownPlayers = players.filter(passes);
+  const shownGuests  = guests.filter(passes);
+  const hiddenCount  = players.length + guests.length - shownPlayers.length - shownGuests.length;
+  const filterNote = _lbMinMaps
+    ? `<p class="empty-state" style="padding:.4rem 16px;text-align:left;font-size:.75rem">Filtr: min. ${_lbMinMaps} map — ukryto ${hiddenCount} gracz${hiddenCount === 1 ? 'a' : 'y'}.</p>`
+    : '';
+
+  const playersTable = shownPlayers.length ? `
     <div class="table-wrap">
       <table class="lb-table">
         ${thead}
-        <tbody>${buildRows(players)}</tbody>
+        <tbody>${buildRows(shownPlayers)}</tbody>
       </table>
-    </div>` : `<p class="empty-state">Jeszcze brak stałych graczy.</p>`;
+    </div>` : `<p class="empty-state">${_lbMinMaps ? `Brak graczy z min. ${_lbMinMaps} mapami.` : 'Jeszcze brak stałych graczy.'}</p>`;
 
-  const guestsSection = (!_currentSeasonId && guests.length) ? `
+  const guestsSection = (!_currentSeasonId && shownGuests.length) ? `
     <div class="card-title" style="margin-top:0;border-top:1px solid var(--border)">Goście <span style="font-size:0.75rem;font-weight:normal;text-transform:none;letter-spacing:0;opacity:0.6">(mniej niż 5 map)</span></div>
     <div class="table-wrap">
       <table class="lb-table">
         ${thead}
-        <tbody>${buildRows(guests)}</tbody>
+        <tbody>${buildRows(shownGuests)}</tbody>
       </table>
     </div>` : '';
 
@@ -309,6 +335,7 @@ function leaderboardCard(lb) {
     <div class="card-title">Ranking${seasonThresholdNote}</div>
     ${seasonTabs()}
     <div class="card-body" style="padding-bottom:0">${header}</div>
+    ${filterNote}
     ${playersTable}
     ${guestsSection}
   </div>`;
